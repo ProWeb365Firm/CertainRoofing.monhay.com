@@ -1,0 +1,54 @@
+name: Deploy Preview to Cloudflare (noindex)
+
+# Preview-only deploy. Never runs for main, never deploys to the live
+# "certainroofing" Worker. Live deploys stay in deploy.yml.
+on:
+  push:
+    branches-ignore: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-preview
+  cancel-in-progress: true
+
+jobs:
+  deploy-preview:
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Preview-only noindex/nofollow safeguards. These files are written
+      # inside the runner checkout only and are never committed, so they
+      # can never reach the live site even if this branch is merged.
+      - name: Add noindex, nofollow safeguards (preview only)
+        run: |
+          printf '/*\n  X-Robots-Tag: noindex, nofollow\n' > _headers
+          printf 'User-agent: *\nDisallow: /\n' > robots.txt
+          python3 - <<'PY'
+          import pathlib, re
+          meta = '<meta name="robots" content="noindex, nofollow" />'
+          pat = re.compile(r'<meta\s+name=["\']robots["\'][^>]*>', re.I)
+          for p in pathlib.Path('.').rglob('*.html'):
+              if '.git' in p.parts:
+                  continue
+              s = p.read_text(encoding='utf-8', errors='surrogateescape')
+              if pat.search(s):
+                  n = pat.sub(meta, s)
+              else:
+                  n = re.sub(r'(<head(?:\s[^>]*)?>)', r'\1\n' + meta, s, count=1, flags=re.I)
+              if n != s:
+                  p.write_text(n, encoding='utf-8', errors='surrogateescape')
+          PY
+          echo "--- _headers"; cat _headers
+          echo "--- robots.txt"; cat robots.txt
+          echo "--- services/index.html robots meta"
+          grep -o '<meta name="robots"[^>]*>' services/index.html
+
+      - name: Deploy static site to Cloudflare preview Worker
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: aeea55aed8b9995adf8f9e607543d21e
+          wranglerVersion: "4.154.0"
+          command: deploy --name certainroofing-preview --assets . --compatibility-date 2026-10-23
