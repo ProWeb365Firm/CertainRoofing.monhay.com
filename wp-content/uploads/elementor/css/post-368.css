@@ -91,8 +91,13 @@
 .contact-form input
 {
         background: #10457e;
-    color: #fff !important;
+    color: #000 !important;
     border: none;
+}
+/* Keep Submit button text white on its navy background */
+.contact-form input[type="submit"]
+{
+    color: #fff !important;
 }
 
 
